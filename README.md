@@ -15,7 +15,7 @@ Apostrophium keeps the original GTK4 / Libadwaita interface and WebKit preview s
 - **Fast in-memory preview**: Uses `markdown-it-py` (with `mdit-py-plugins` for tables, task lists, footnotes, definition lists, and math, plus optional `pygments` syntax highlighting) instead of spawning `pandoc` on every preview update.
 - **On-demand MathJax**: MathJax is only added to the preview HTML when the document actually contains math blocks.
 - **Optional Pandoc**: Pandoc is no longer required at startup or for previewing and copying HTML. It is only used if you export to formats like PDF or DOCX.
-- **Native Fedora RPM packaging**: Includes an RPM spec and build script under `packaging/rpm/` with its own application ID (`io.github.dennisguim.Apostrophium`) so it can be installed alongside the Flatpak version without conflicts.
+- **Native Fedora RPM and Debian/Ubuntu DEB packaging**: Includes RPM and DEB build scripts under `packaging/` with its own application ID (`io.github.dennisguim.Apostrophium`) so it can be installed alongside the Flatpak version without conflicts.
 - **Fallback option**: If you ever want the original Pandoc preview behavior, run the app with `APOSTROPHE_PREVIEW_ENGINE=pandoc`.
 
 ## Building and installing as an RPM (Fedora)
@@ -42,6 +42,26 @@ To install without optional export dependencies (`pandoc-cli` / TeXLive), pass `
 
 ```bash
 sudo dnf install --setopt=install_weak_deps=False ./dist/apostrophium-*.noarch.rpm
+```
+
+## Building and installing as a DEB (Ubuntu 24.04+ / Debian)
+
+You can build the `.deb` package directly on Debian/Ubuntu, or from Fedora using Podman:
+
+```bash
+./packaging/deb/build-deb.sh
+```
+
+Install the generated package from `dist/`:
+
+```bash
+sudo apt install ./dist/apostrophium_*.deb
+```
+
+To install without optional export dependencies (`pandoc`), pass `--no-install-recommends`:
+
+```bash
+sudo apt install --no-install-recommends ./dist/apostrophium_*.deb
 ```
 
 ## Credits
