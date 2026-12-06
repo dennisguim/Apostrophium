@@ -31,11 +31,15 @@ from apostrophe.theme_switcher import Theme
 
 gi.require_version('Gtk', '4.0')
 gi.require_version('GtkSource', '5')
-gi.require_version('Spelling', '1')
+try:
+    gi.require_version('Spelling', '1')
+    from gi.repository import Spelling
+except (ValueError, ImportError):
+    Spelling = None
 
 import logging
 
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, GtkSource, Spelling
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, GtkSource
 
 LOGGER = logging.getLogger('apostrophe')
 
@@ -90,17 +94,32 @@ class ApostropheTextView(GtkSource.View):
         self.buffer = self.get_buffer()
 
         # Spell checking
-        self.spelling_provider = Spelling.Provider.get_default()
-        self.spelling_checker = Spelling.Checker.new(self.spelling_provider, self.spelling_provider.get_default_code())
-        self.spelling_adapter = Spelling.TextBufferAdapter.new(self.buffer, self.spelling_checker)
-        spellchecking_menu = self.spelling_adapter.get_menu_model()
+        spellchecking_menu = None
+        if Spelling is not None:
+            try:
+                self.spelling_provider = Spelling.Provider.get_default()
+                self.spelling_checker = Spelling.Checker.new(
+                    self.spelling_provider,
+                    self.spelling_provider.get_default_code(),
+                )
+                self.spelling_adapter = Spelling.TextBufferAdapter.new(
+                    self.buffer, self.spelling_checker
+                )
+                spellchecking_menu = self.spelling_adapter.get_menu_model()
 
-        self.spelling_checker.connect("notify::language", self._on_spelling_language_changed)
+                self.spelling_checker.connect(
+                    "notify::language", self._on_spelling_language_changed
+                )
 
-        self.insert_action_group('spelling', self.spelling_adapter)
+                self.insert_action_group('spelling', self.spelling_adapter)
 
-        self.settings.bind("spellcheck", self.spelling_adapter,
-                           "enabled", Gio.SettingsBindFlags.DEFAULT)
+                self.settings.bind("spellcheck", self.spelling_adapter,
+                                   "enabled", Gio.SettingsBindFlags.DEFAULT)
+            except GLib.Error as error:
+                LOGGER.warning("Spellchecking disabled: %s", error)
+                self.spelling_provider = None
+                self.spelling_checker = None
+                self.spelling_adapter = None
         
         # Setting up text size
         self.settings.bind("bigger-text", self,
@@ -126,7 +145,8 @@ class ApostropheTextView(GtkSource.View):
         # Context menu
         extra_menu = Gio.Menu()
         extra_menu.append_section(None, peek_menu)
-        extra_menu.append_section(None, spellchecking_menu)
+        if spellchecking_menu is not None:
+            extra_menu.append_section(None, spellchecking_menu)
 
         self.set_extra_menu(extra_menu)
 
@@ -331,7 +351,8 @@ class ApostropheTextView(GtkSource.View):
 
     @Gtk.Template.Callback()
     def _on_spellcheck_update(self, *args, **kwargs):
-        self.spelling_adapter.set_enabled(self.spellcheck and not self.focus_mode)
+        if self.spelling_adapter:
+            self.spelling_adapter.set_enabled(self.spellcheck and not self.focus_mode)
 
     @Gtk.Template.Callback()
     def _on_text_changed(self, *_):
@@ -343,7 +364,8 @@ class ApostropheTextView(GtkSource.View):
             self.notify("scroll_scale")
 
     def _on_spelling_language_changed(self, _obj, _spec):
-        self.spelling_adapter.invalidate_all()
+        if self.spelling_adapter:
+            self.spelling_adapter.invalidate_all()
 
     def _on_clipboard_paste_started(self, *args, **kwargs):
         self.buffer.paste_ongoing = True

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NAME="apostrophium"
 VERSION="3.5"
-REVISION="3"
+REVISION="4"
 ARCH="all"
 APP_ID="io.github.dennisguim.Apostrophium"
 DIST_DIR="$ROOT_DIR/dist"
@@ -69,7 +69,7 @@ Priority: optional
 Architecture: ${ARCH}
 Maintainer: Dennis <dennis@localhost>
 Installed-Size: ${installed_size}
-Depends: python3 (>= 3.8), python3-gi, python3-markdown-it, python3-mdit-py-plugins, python3-pygments, python3-regex, python3-chardet, python3-enchant, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gtksource-5, gir1.2-spelling-1, gir1.2-webkit-6.0, hicolor-icon-theme
+Depends: python3 (>= 3.8), python3-gi, python3-markdown-it, python3-mdit-py-plugins, python3-pygments, python3-regex, python3-chardet, python3-enchant, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gtksource-5, gir1.2-spelling-1, libspelling-1-1 | libspelling-1-2, gir1.2-webkit-6.0, hicolor-icon-theme
 Recommends: python3-pypandoc, pandoc
 Homepage: https://github.com/dennisguim/Apostrophium
 Description: Lightweight Markdown editor based on Apostrophe

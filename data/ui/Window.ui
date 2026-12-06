@@ -37,8 +37,10 @@
                 <child>
                   <object class="GtkStackPage">
                     <property name="child">
-                      <object class="AdwSpinner" id="preview_spinner">
+                      <object class="GtkSpinner" id="preview_spinner">
+                        <property name="spinning">True</property>
                         <property name="halign">center</property>
+                        <property name="valign">center</property>
                         <property name="hexpand">1</property>
                         <property name="vexpand">1</property>
                       </object>

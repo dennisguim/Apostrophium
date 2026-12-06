@@ -1,0 +1,79 @@
+name: Build DEB and RPM
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3 python3-markdown-it python3-mdit-py-plugins python3-pygments python3-regex
+      - name: Run unit tests
+        run: python3 -m unittest tests/test_preview_converter.py tests/test_regex_commonmark.py -v
+
+  build-deb:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            meson ninja-build gettext desktop-file-utils libxml2-utils \
+            libglib2.0-dev libgtk-4-dev libadwaita-1-dev \
+            gobject-introspection libgirepository1.0-dev \
+            python3 python3-dev dpkg-dev
+      - name: Build .deb package
+        run: bash ./packaging/deb/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: dist/*.deb
+
+  build-rpm:
+    needs: test
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            git tar gzip rpm-build meson ninja-build gcc gettext \
+            desktop-file-utils appstream glib2-devel gtk4-devel \
+            libadwaita-devel gobject-introspection-devel python3-devel
+      - name: Build .rpm packages
+        run: bash ./packaging/rpm/build-rpm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+
+  release:
+    needs: [build-deb, build-rpm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
