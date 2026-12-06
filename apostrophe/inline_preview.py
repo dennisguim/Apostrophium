@@ -234,8 +234,12 @@ class InlinePreviewPopover(Gtk.Popover):
         return False
 
     def remove_preview(self):
-        if preview:= self.stack.get_child_by_name("view"):
+        if preview := self.stack.get_child_by_name("view"):
             self.stack.remove(preview)
+            if isinstance(preview, WebKit.WebView):
+                preview.terminate_web_process()
+                preview.run_dispose()
+        self.preview_ = None
         self.is_loaded = False
         self.stack.set_visible_child(self.empty)
 
@@ -350,6 +354,15 @@ class InlinePreview(GObject.Object):
     def get_view_for_link_finish(self, match):
         url = match.group("url")
         web_view = WebKit.WebView(zoom_level=0.3125)  # ~1280x960
+        settings = web_view.get_settings()
+        settings.set_enable_page_cache(False)
+        settings.set_enable_offline_web_application_cache(False)
+        settings.set_enable_webgl(False)
+        settings.set_enable_media_stream(False)
+        settings.set_enable_mediasource(False)
+        settings.set_enable_encrypted_media(False)
+        settings.set_javascript_can_access_clipboard(False)
+        settings.set_javascript_can_open_windows_automatically(False)
         web_view.set_size_request(self.WIDTH, self.HEIGHT)
         if GLib.uri_parse_scheme(url) is None:
             url = "http://{}".format(url)

@@ -26,7 +26,7 @@ from apostrophe.settings import Settings
 
 gi.require_version('WebKit', '6.0')
 gi.require_version('Gtk', '4.0')
-from gi.repository import Gtk, WebKit, GObject
+from gi.repository import Gtk, WebKit, GLib, GObject
 
 from apostrophe import config
 from apostrophe.preview_converter import PreviewConverter
@@ -53,6 +53,8 @@ class PreviewHandler:
 
         self.web_view = None
         self.web_view_pending_html = None
+        self._topbars_handler_id = None
+        self._webview_destroy_timer = None
 
         self.preview_converter = PreviewConverter()
 
@@ -70,6 +72,9 @@ class PreviewHandler:
         self.window().connect("notify::title", self.on_window_title_changed)
 
     def show(self):
+        if self._webview_destroy_timer is not None:
+            GLib.source_remove(self._webview_destroy_timer)
+            self._webview_destroy_timer = None
         self.__show()
         self.panels().revealed = True
 
@@ -107,7 +112,8 @@ class PreviewHandler:
                 self.web_view.connect("context-menu", self.on_right_click)
 
                 # Bind the windows topbar height to the webview's top margin
-                self.window().connect("notify::topbars-height", self._update_preview_top_margin)
+                self._topbars_handler_id = self.window().connect(
+                    "notify::topbars-height", self._update_preview_top_margin)
 
             # only make a new screenshot if the preview is fully loaded and rendered
             if self.web_view.get_estimated_load_progress() == 1 and not self.loading:
@@ -171,6 +177,47 @@ class PreviewHandler:
             self.loading = False
             self.panels().revealed = False
 
+        self.shown = False
+        self.web_view_pending_html = None
+        self.snapshot = False
+        if window := self.window():
+            window.webview_snapshot.set_paintable(None)
+
+        if self.web_view is not None and self._webview_destroy_timer is None:
+            self._webview_destroy_timer = GLib.timeout_add_seconds(
+                3, self._destroy_webview)
+
+    def _destroy_webview(self, force=False):
+        self._webview_destroy_timer = None
+        if not force and self.preview_visible:
+            return GLib.SOURCE_REMOVE
+
+        if self.scroll_handler_id:
+            self.scroll_handler_id.unbind()
+            self.scroll_handler_id = None
+
+        window = self.window()
+        if window and self._topbars_handler_id is not None:
+            if GObject.signal_handler_is_connected(window, self._topbars_handler_id):
+                window.disconnect(self._topbars_handler_id)
+            self._topbars_handler_id = None
+
+        if self.web_view is not None:
+            if window and window.preview_stack.get_child_by_name("webview") == self.web_view:
+                window.preview_stack.set_visible_child(window.preview_spinner)
+                window.preview_stack.remove(self.web_view)
+            self.web_view.terminate_web_process()
+            self.web_view.run_dispose()
+            self.web_view = None
+
+        self.shown = False
+        self.loading = False
+        self.web_view_pending_html = None
+        self.snapshot = False
+        if window:
+            window.webview_snapshot.set_paintable(None)
+        return GLib.SOURCE_REMOVE
+
     def update_webview_snapshot(self, web_view, result):
         try:
             self.snapshot = web_view.get_snapshot_finish(result)
@@ -214,7 +261,11 @@ class PreviewHandler:
         self.panels().panel_window_title = self.window().get_title() + " - " + _("Preview")
 
     def on_main_window_closed(self, *args):
-        if self.panels().panel_window:
+        if self._webview_destroy_timer is not None:
+            GLib.source_remove(self._webview_destroy_timer)
+            self._webview_destroy_timer = None
+        self._destroy_webview(force=True)
+        if self.panels() and self.panels().panel_window:
             self.panels().panel_window.destroy()
             self.panels().panel_window = None
 
@@ -242,4 +293,5 @@ class PreviewHandler:
             return 0
 
     def _update_preview_top_margin(self, *args, **kwargs):
-        self.web_view.top_margin = self._get_preview_top_margin()
+        if self.web_view is not None:
+            self.web_view.top_margin = self._get_preview_top_margin()

@@ -48,6 +48,8 @@ class StatsHandler:
 
         self.stats_counter = StatsCounter(self.update_stats)
         self.selected_stats_counter = StatsCounter(self.update_selection_stats)
+        self._doc_debounce_id = None
+        self._sel_debounce_id = None
 
         self.popover = Gtk.PopoverMenu.new_from_model(Gio.Menu())
         self.popover.set_halign(Gtk.Align.END)
@@ -66,7 +68,7 @@ class StatsHandler:
         self.popover_short.set_margin_bottom(6)
         self.popover_short.set_has_arrow(False)
         self.stats_button_short.set_popover(self.popover_short)
-        self.popover.connect('closed', self.on_popover_closed)
+        self.popover_short.connect('closed', self.on_popover_closed)
 
         self.stats_button_short.set_direction(Gtk.ArrowType.UP)
         self.stats_button_short.set_create_popup_func(self.on_stats_button_short_clicked)
@@ -99,13 +101,32 @@ class StatsHandler:
         self.text_view.grab_focus()
 
     def on_text_changed(self, buf):
+        if self._doc_debounce_id:
+            GLib.source_remove(self._doc_debounce_id)
+        self._doc_debounce_id = GLib.timeout_add(
+            250, self._flush_text_changed, buf)
+
+    def _flush_text_changed(self, buf):
+        self._doc_debounce_id = None
         self.stats_counter.count(
             buf.get_text(
                 buf.get_start_iter(),
                 buf.get_end_iter(),
                 False))
+        return GLib.SOURCE_REMOVE
 
     def on_text_selected(self, buf, *args):
+        if self._sel_debounce_id:
+            GLib.source_remove(self._sel_debounce_id)
+            self._sel_debounce_id = None
+        if buf.get_has_selection():
+            self._sel_debounce_id = GLib.timeout_add(
+                150, self._flush_text_selected, buf)
+        else:
+            self.update_default_stat()
+
+    def _flush_text_selected(self, buf):
+        self._sel_debounce_id = None
         if buf.get_has_selection():
             (start, end) = buf.get_selection_bounds()
             self.selected_stats_counter.count(
@@ -113,8 +134,7 @@ class StatsHandler:
                     start,
                     end,
                     False))
-        else:
-            self.update_default_stat()
+        return GLib.SOURCE_REMOVE
 
     def get_text_for_stat(self, stat):
         if stat == self.CHARACTERS:
@@ -169,5 +189,11 @@ class StatsHandler:
             self.popover.popdown()
 
     def on_destroy(self, _widget=None):
+        if self._doc_debounce_id:
+            GLib.source_remove(self._doc_debounce_id)
+            self._doc_debounce_id = None
+        if self._sel_debounce_id:
+            GLib.source_remove(self._sel_debounce_id)
+            self._sel_debounce_id = None
         self.stats_counter.stop()
         self.selected_stats_counter.stop()

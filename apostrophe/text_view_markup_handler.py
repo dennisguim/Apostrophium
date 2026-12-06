@@ -13,15 +13,61 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 # END LICENSE
 
-from multiprocessing import Pipe, Process
+import threading
 
 import gi
 from gi.repository import GLib, Gtk, Pango
 
 from apostrophe import helpers
-from apostrophe.markup_parser import parse_worker
+from apostrophe.markup_parser import parse_markup
 
 gi.require_version('Gtk', '4.0')
+
+
+class _SharedMarkupWorker:
+    """Single daemon thread shared by all MarkupHandler instances."""
+
+    def __init__(self):
+        self._lock = threading.Condition()
+        self._pending = {}
+        self._thread = None
+
+    def _ensure_started(self):
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(
+                target=self._run,
+                name="markup-parser",
+                daemon=True,
+            )
+            self._thread.start()
+
+    def submit(self, handler, seq, text):
+        with self._lock:
+            self._ensure_started()
+            self._pending[id(handler)] = (handler, seq, text)
+            self._lock.notify()
+
+    def cancel(self, handler):
+        with self._lock:
+            self._pending.pop(id(handler), None)
+
+    def _run(self):
+        while True:
+            with self._lock:
+                while not self._pending:
+                    self._lock.wait()
+                key = next(iter(self._pending))
+                handler, seq, text = self._pending.pop(key)
+
+            if handler._stopped:
+                continue
+
+            result = parse_markup(text)
+            if not handler._stopped:
+                GLib.idle_add(handler.do_apply, text, result, seq)
+
+
+_SHARED_MARKUP_WORKER = _SharedMarkupWorker()
 
 
 class MarkupHandler:
@@ -130,19 +176,11 @@ class MarkupHandler:
         # Style.
         self.on_style_updated()
 
-        # Worker process to handle parsing.
-        self.parsing = False
-        self.apply_pending = False
-        self.parent_conn, child_conn = Pipe()
-        self.worker = Process(target=parse_worker, args=(child_conn,),
-                              daemon=True)
-        self.worker.start()
-        child_conn.close()
-        self._io_watch_id = GLib.io_add_watch(
-            self.parent_conn.fileno(),
-            GLib.PRIORITY_DEFAULT,
-            GLib.IO_IN,
-            self.on_parsed)
+        # Worker state to handle parsing.
+        self._stopped = False
+        self._latest_seq = 0
+        self._debounce_id = None
+        self._focus_mode_applied = False
 
     def on_style_updated(self, *_):
         style_context = self.textview.get_style_context()
@@ -157,55 +195,73 @@ class MarkupHandler:
             (_, color) = style_context.lookup_color('lightblue')
         self.tag_link_color_text.set_property("foreground", color.to_string())
 
+    def apply_debounced(self, delay_ms=80):
+        """Schedules markup parsing after ``delay_ms`` of inactivity."""
+        if self._stopped:
+            return
+        if self._debounce_id:
+            GLib.source_remove(self._debounce_id)
+        self._debounce_id = GLib.timeout_add(delay_ms, self._flush_apply)
+
+    def _flush_apply(self):
+        self._debounce_id = None
+        self.apply()
+        return GLib.SOURCE_REMOVE
+
     def apply(self):
-        """Applies markup, parsing it in a worker process
-        if the text has changed.
+        """Applies markup, parsing it in a background thread
+        if the text has changed."""
+        if self._stopped:
+            return
 
-        In case parsing is already running, it will re-apply once it finishes.
-        This ensure that the pipe doesn't fill (and block) if multiple requests
-        are made in quick succession."""
+        if self._debounce_id:
+            GLib.source_remove(self._debounce_id)
+            self._debounce_id = None
 
-        if not self.parsing:
-            self.parsing = True
-            self.apply_pending = False
-
-            text = self.text_buffer.get_slice(
-                self.text_buffer.get_start_iter(),
-                self.text_buffer.get_end_iter(),
-                False)
-            if text != self.marked_up_text:
-                self.parent_conn.send(text)
-            else:
-                self.do_apply(text)
+        text = self.text_buffer.get_slice(
+            self.text_buffer.get_start_iter(),
+            self.text_buffer.get_end_iter(),
+            False)
+        if text != self.marked_up_text:
+            self._latest_seq += 1
+            _SHARED_MARKUP_WORKER.submit(self, self._latest_seq, text)
         else:
-            self.apply_pending = True
+            self.update_focus_mode()
 
-    def on_parsed(self, _source, _condition):
-        """Reads the parsing result from the pipe
-        and triggers any pending apply."""
+    def update_focus_mode(self):
+        """Applies or removes focus-mode dimming without re-parsing markup."""
+        if self._stopped:
+            return
+        buffer = self.text_buffer
+        if self.textview.focus_mode:
+            start = buffer.get_start_iter()
+            end = buffer.get_end_iter()
+            buffer.remove_tag(self.tag_unfocused_text, start, end)
+            start_sentence, end_sentence = buffer.get_current_sentence_bounds()
+            buffer.apply_tag(self.tag_unfocused_text, start, start_sentence)
+            buffer.apply_tag(self.tag_unfocused_text, end_sentence, end)
+            self._focus_mode_applied = True
+        elif self._focus_mode_applied:
+            start = buffer.get_start_iter()
+            end = buffer.get_end_iter()
+            buffer.remove_tag(self.tag_unfocused_text, start, end)
+            self._focus_mode_applied = False
 
-        if self.apply_pending:
-            self.parsing = False # self.apply will reenable it right away.
-            self.apply()  # self.apply clears the apply pending flag.
-
-        try:
-            if self.parent_conn.poll():
-                self.do_apply(*self.parent_conn.recv())
-            return True
-        except (EOFError, OSError):
-            return False
-        finally:
-            self.parsing = False
-
-
-    def do_apply(self, original_text, result=[]):
+    def do_apply(self, original_text, result=None, seq=None):
         """Applies the result of parsing if the current text
         matches the original text."""
+        if self._stopped:
+            return GLib.SOURCE_REMOVE
+        if seq is not None and seq != self._latest_seq:
+            return GLib.SOURCE_REMOVE
+
+        if result is None:
+            result = []
 
         buffer = self.text_buffer
         start = buffer.get_start_iter()
         end = buffer.get_end_iter()
-        text = self.text_buffer.get_slice(start, end, False)
+        text = buffer.get_slice(start, end, False)
 
         # Apply markup tags.
         if text == original_text and text != self.marked_up_text:
@@ -216,6 +272,7 @@ class MarkupHandler:
             buffer.remove_tag(self.tag_center, start, end)
             buffer.remove_tag(self.tag_plain_text, start, end)
             buffer.remove_tag(self.tag_gray_text, start, end)
+            buffer.remove_tag(self.tag_link_color_text, start, end)
             buffer.remove_tag(self.tag_code_text, start, end)
             buffer.remove_tag(self.tag_code_block, start, end)
             buffer.remove_tag(self.tag_wrap_none, start, end)
@@ -228,12 +285,10 @@ class MarkupHandler:
                     buffer.get_iter_at_offset(tag_start),
                     buffer.get_iter_at_offset(tag_end))
 
-        # Apply focus mode tag (grey out before/after current sentence).
-        buffer.remove_tag(self.tag_unfocused_text, start, end)
-        if self.textview.focus_mode:
-            start_sentence, end_sentence = buffer.get_current_sentence_bounds()
-            buffer.apply_tag(self.tag_unfocused_text, start, start_sentence)
-            buffer.apply_tag(self.tag_unfocused_text, end_sentence, end)
+            self.marked_up_text = original_text
+
+        self.update_focus_mode()
+        return GLib.SOURCE_REMOVE
 
     # Margin and indent are cumulative. They differ in two ways:
     # * Margin is always in the beginning,
@@ -286,10 +341,8 @@ class MarkupHandler:
             tag.set_properties(left_margin=margin, indent=indent)
 
     def stop(self, *_):
-        if self._io_watch_id is not None:
-            GLib.source_remove(self._io_watch_id)
-            self._io_watch_id = None
-        self.parent_conn.close()
-        if self.worker.is_alive():
-            self.worker.terminate()
-        self.worker.join()
+        self._stopped = True
+        if self._debounce_id is not None:
+            GLib.source_remove(self._debounce_id)
+            self._debounce_id = None
+        _SHARED_MARKUP_WORKER.cancel(self)

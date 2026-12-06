@@ -128,10 +128,10 @@ class ApostropheTextView(GtkSource.View):
         self.settings.bind("characters-per-line", self,
                            "line_chars", Gio.SettingsBindFlags.GET)
         
-        # Preview popover
-        self.preview_popover = InlinePreview(self)
+        # Preview popover (lazily instantiated on first use)
+        self._preview_popover = None
         action = Gio.SimpleAction.new("open_inline_preview")
-        action.connect("activate", self.preview_popover.open_popover)
+        action.connect("activate", self._open_inline_preview)
 
         group = Gio.SimpleActionGroup.new()
         group.add_action(action)
@@ -157,7 +157,9 @@ class ApostropheTextView(GtkSource.View):
 
         # Markup
         self.markup = MarkupHandler(self)
-        self.connect('destroy', self.markup.stop)
+        self._scroll_idle_id = None
+        self._pending_scroll_mark = None
+        self.connect('destroy', self._on_destroy)
 
         # Drag and drop
         formats = Gdk.ContentFormatsBuilder.new()
@@ -286,6 +288,21 @@ class ApostropheTextView(GtkSource.View):
 
         self.set_text('')
 
+    @property
+    def preview_popover(self):
+        if self._preview_popover is None:
+            self._preview_popover = InlinePreview(self)
+        return self._preview_popover
+
+    def _open_inline_preview(self, *args, **kwargs):
+        self.preview_popover.open_popover(*args, **kwargs)
+
+    def _on_destroy(self, *args):
+        if self._scroll_idle_id is not None:
+            GLib.source_remove(self._scroll_idle_id)
+            self._scroll_idle_id = None
+        self.markup.stop()
+
     def smooth_scroll_to(self, mark=None):
         """Scrolls if needed to ensure mark is visible.
 
@@ -295,8 +312,17 @@ class ApostropheTextView(GtkSource.View):
             return
         if mark is None:
             mark = self.buffer.get_insert()
-        GLib.idle_add(self.scroller.smooth_scroll_to_mark,
-                      mark, self.focus_mode)
+        self._pending_scroll_mark = mark
+        if self._scroll_idle_id is None:
+            self._scroll_idle_id = GLib.idle_add(self._do_smooth_scroll)
+
+    def _do_smooth_scroll(self):
+        self._scroll_idle_id = None
+        mark = self._pending_scroll_mark
+        self._pending_scroll_mark = None
+        if self.scroller is not None and mark is not None:
+            self.scroller.smooth_scroll_to_mark(mark, self.focus_mode)
+        return GLib.SOURCE_REMOVE
 
     @Gtk.Template.Callback()
     def _on_button_pressed_event(self, gesture, n_press, x, y):
@@ -314,14 +340,14 @@ class ApostropheTextView(GtkSource.View):
     @Gtk.Template.Callback()
     def _on_button_release_event(self, *args, **kwargs):
         if self.focus_mode:
-            self.markup.apply()
+            self.markup.update_focus_mode()
             self.smooth_scroll_to()
         return False
 
     @Gtk.Template.Callback()
     def _on_focus_mode_update(self, *args, **kwargs):
         self.update_vertical_margin()
-        self.markup.apply()
+        self.markup.update_focus_mode()
         self.smooth_scroll_to()
         self._on_spellcheck_update()
         self.grab_focus()
@@ -331,7 +357,8 @@ class ApostropheTextView(GtkSource.View):
         # only scroll if the cursor was moved by keyboard.
         # otherwise check _on_button_release_event
         if mark.get_name() == 'selection_bound' and not self.gesture_controller.is_active():
-            self.markup.apply()
+            if self.focus_mode:
+                self.markup.update_focus_mode()
             if not self.buffer.get_has_selection():
                 self.smooth_scroll_to(mark)
         elif mark.get_name() == 'gtk_drag_target':
@@ -342,12 +369,12 @@ class ApostropheTextView(GtkSource.View):
     def _on_paste_done(self, *_):
         self.smooth_scroll_to()
 
-    def _on_size_allocate(self, *_):
-        self._update_horizontal_margin()
+    def _on_size_allocate(self, width=None):
+        self._update_horizontal_margin(width)
         self.markup.update_margins_indents()
-        self.queue_draw()
 
-        self.preview_popover.popover.present()
+        if self._preview_popover is not None and self._preview_popover.popover.get_visible():
+            self._preview_popover.popover.present()
 
     @Gtk.Template.Callback()
     def _on_spellcheck_update(self, *args, **kwargs):
@@ -356,7 +383,7 @@ class ApostropheTextView(GtkSource.View):
 
     @Gtk.Template.Callback()
     def _on_text_changed(self, *_):
-        self.markup.apply()
+        self.markup.apply_debounced()
         self.smooth_scroll_to()
 
     def _on_vadjustment_changed(self, *_):
@@ -388,14 +415,18 @@ class ApostropheTextView(GtkSource.View):
         else:
             return
 
-    def _update_horizontal_margin(self, *args, **kwargs):
-        width = self.get_width()
+    def _update_horizontal_margin(self, width=None, *args, **kwargs):
+        if not isinstance(width, int):
+            width = self.get_width()
 
         # Apply margin with the remaining space to allow for markup
         line_width = round((self.line_chars*self._get_char_width(self.font_size)))
         horizontal_margin = (width - line_width) // 2
-        self.set_left_margin(horizontal_margin)
-        self.set_right_margin(width - line_width - horizontal_margin)
+        right_margin = width - line_width - horizontal_margin
+        if self.get_left_margin() != horizontal_margin:
+            self.set_left_margin(horizontal_margin)
+        if self.get_right_margin() != right_margin:
+            self.set_right_margin(right_margin)
 
     def _get_font_sizes(self):
         font_sizes_list = [20, 18, 17, 16, 15, 14]
@@ -439,5 +470,5 @@ class ApostropheTextView(GtkSource.View):
         return scale_factor * font_size * 0.6
 
     def do_size_allocate(self, width, height, baseline):
-        self._on_size_allocate()
-        Gtk.TextView.do_size_allocate(self,width, height, baseline)
+        self._on_size_allocate(width)
+        Gtk.TextView.do_size_allocate(self, width, height, baseline)

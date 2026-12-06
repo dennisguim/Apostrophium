@@ -145,6 +145,9 @@ class MainWindow(Adw.ApplicationWindow):
                            "layout", GObject.BindingFlags.SYNC_CREATE)
 
         self.panels.connect("close-panel-window", self.on_preview_window_close)
+        self.panels.connect("notify::revealed", self._update_preview_spinner)
+        self.preview_stack.connect("notify::visible-child", self._update_preview_spinner)
+        self._update_preview_spinner()
 
         # preview security handler
         self.preview_security_handler = PreviewSecurityHandler(self)
@@ -341,6 +344,14 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_preview_window_close(self, *args, **kwargs):
         self.preview = False
+
+    def _update_preview_spinner(self, *_args):
+        should_spin = (
+            bool(self.panels.revealed)
+            and self.preview_stack.get_visible_child() == self.preview_spinner
+        )
+        if self.preview_spinner.get_spinning() != should_spin:
+            self.preview_spinner.set_spinning(should_spin)
 
     def toggle_preview(self, *args, **kwargs):
         """Toggle the preview mode

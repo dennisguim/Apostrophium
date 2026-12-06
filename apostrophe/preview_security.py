@@ -4,6 +4,23 @@ from enum import IntEnum
 from apostrophe.settings import Settings
 
 
+_HTML_TAGS = (
+    "<!DOCTYPE", "<a", "<abbr", "<acronym", "<address", "<applet", "<area", "<article", "<aside",
+    "<audio", "<b", "<base", "<basefont", "<bdi", "<bdo", "<big", "<blockquote", "<body", "<br",
+    "<button", "<canvas", "<caption", "<center", "<cite", "<code", "<col", "<colgroup", "<data",
+    "<datalist", "<dd", "<del", "<details", "<dfn", "<dialog", "<dir", "<div", "<dl", "<dt", "<em",
+    "<embed", "<fieldset", "<figcaption", "<figure", "<font", "<footer", "<form", "<frame", "<frameset",
+    "<h[1-6]", "<head", "<header", "<hgroup", "<hr", "<html", "<i", "<iframe", "<img", "<input", "<ins",
+    "<kbd", "<label", "<legend", "<li", "<link", "<main", "<map", "<mark", "<menu", "<meta", "<meter",
+    "<nav", "<noframes", "<noscript", "<object", "<ol", "<optgroup", "<option", "<output", "<p",
+    "<param", "<picture", "<pre", "<progress", "<q", "<rp", "<rt", "<ruby", "<s", "<samp", "<script",
+    "<search", "<section", "<select", "<small", "<source", "<span", "<strike", "<strong", "<style",
+    "<sub", "<summary", "<sup", "<svg", "<table", "<tbody", "<td", "<template", "<textarea", "<tfoot",
+    "<th", "<thead", "<time", "<title", "<tr", "<track", "<tt", "<u", "<ul", "<var", "<video", "<wbr",
+)
+_HTML_TAGS_RE = re.compile("|".join(_HTML_TAGS), re.I)
+
+
 class PreviewSecurity(IntEnum):
     ASK = 0
     RESTRICTED = 1
@@ -46,23 +63,7 @@ class PreviewSecurityHandler:
         if self.settings.get_enum("preview-security") != PreviewSecurity.ASK:
             return
 
-        tags = [
-            "<!DOCTYPE", "<a", "<abbr", "<acronym", "<address", "<applet", "<area", "<article", "<aside", 
-            "<audio", "<b", "<base", "<basefont", "<bdi", "<bdo", "<big", "<blockquote", "<body", "<br", 
-            "<button", "<canvas", "<caption", "<center", "<cite", "<code", "<col", "<colgroup", "<data", 
-            "<datalist", "<dd", "<del", "<details", "<dfn", "<dialog", "<dir", "<div", "<dl", "<dt", "<em", 
-            "<embed", "<fieldset", "<figcaption", "<figure", "<font", "<footer", "<form", "<frame", "<frameset", 
-            "<h[1-6]", "<head", "<header", "<hgroup", "<hr", "<html", "<i", "<iframe", "<img", "<input", "<ins", 
-            "<kbd", "<label", "<legend", "<li", "<link", "<main", "<map", "<mark", "<menu", "<meta", "<meter", 
-            "<nav", "<noframes", "<noscript", "<object", "<ol", "<optgroup", "<option", "<output", "<p", 
-            "<param", "<picture", "<pre", "<progress", "<q", "<rp", "<rt", "<ruby", "<s", "<samp", "<script", 
-            "<search", "<section", "<select", "<small", "<source", "<span", "<strike", "<strong", "<style", 
-            "<sub", "<summary", "<sup", "<svg", "<table", "<tbody", "<td", "<template", "<textarea", "<tfoot", 
-            "<th", "<thead", "<time", "<title", "<tr", "<track", "<tt", "<u", "<ul", "<var", "<video", "<wbr",
-        ]
-
-        tags_re = re.compile("|".join(tags), re.I)
-        result = re.search(tags_re, text)
+        result = re.search(_HTML_TAGS_RE, text)
         if result:
             self.window.current.security_level = PreviewSecurity.ASK
         else:

@@ -125,9 +125,19 @@ class ApostrophePanels(Gtk.Widget, Gtk.Orientable):
     def content_progress(self):
         return self.content_progress_
 
+    def _update_children_visibility(self):
+        if self.content_container:
+            self.content_container.set_child_visible(self.content_progress_ > 0)
+        if self.panel_container:
+            self.panel_container.set_child_visible(self.panel_progress_ > 0)
+        if self.separator:
+            self.separator.set_child_visible(
+                self.content_progress_ > 0 and self.panel_progress_ > 0)
+
     @content_progress.setter
     def content_progress(self, value):
         self.content_progress_ = value
+        self._update_children_visibility()
         self.queue_resize()
         self.queue_allocate()
 
@@ -138,12 +148,14 @@ class ApostrophePanels(Gtk.Widget, Gtk.Orientable):
     @panel_progress.setter
     def panel_progress(self, value):
         self.panel_progress_ = value
+        self._update_children_visibility()
         self.queue_resize()
         self.queue_allocate()
 
     def __init__(self):
         super().__init__()
 
+        self._update_children_visibility()
         self.queue_allocate()
         self.queue_resize()
 

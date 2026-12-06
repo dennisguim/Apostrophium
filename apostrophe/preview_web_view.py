@@ -79,6 +79,16 @@ class PreviewWebView(WebKit.WebView):
     def __init__(self):
         super().__init__()
 
+        settings = self.get_settings()
+        settings.set_enable_page_cache(False)
+        settings.set_enable_offline_web_application_cache(False)
+        settings.set_enable_webgl(False)
+        settings.set_enable_media_stream(False)
+        settings.set_enable_mediasource(False)
+        settings.set_enable_encrypted_media(False)
+        settings.set_javascript_can_access_clipboard(False)
+        settings.set_javascript_can_open_windows_automatically(False)
+
         self.connect("decide-policy", self.on_decide_policy)
 
         self.scroll_scale = 0

@@ -53,11 +53,34 @@ MARKUP_REGEXP_REPLACE = (
 MARKUP_REGEXP_REMOVE = (HORIZONTAL_RULE,)
 
 
+def compute_stats(text):
+    """Calculate document statistics for ``text``."""
+    if not text:
+        return (0, 0, 0, 0, (0, 0, 0))
+
+    for regexp in MARKUP_REGEXP_REPLACE:
+        text = re.sub(regexp, r"\g<text>", text)
+    for regexp in MARKUP_REGEXP_REMOVE:
+        text = re.sub(regexp, "", text)
+
+    character_count = len(re.findall(CHARACTERS, text))
+    word_count = len(re.findall(WORDS, text))
+    sentence_count = len(re.findall(SENTENCES, text))
+    paragraph_count = len(re.findall(PARAGRAPHS, text))
+
+    read_m, read_s = divmod(word_count / 200 * 60, 60)
+    read_h, read_m = divmod(read_m, 60)
+    read_time = (int(read_h), int(read_m), int(read_s))
+
+    return (character_count, word_count, sentence_count,
+            paragraph_count, read_time)
+
+
 def count_worker(child_conn):
     """Count statistics for text received over ``child_conn``.
 
     The result is in the format
-    (characters, words, sentences, (hours, minutes, seconds))
+    (characters, words, sentences, paragraphs, (hours, minutes, seconds))
     """
 
     while True:
@@ -70,19 +93,4 @@ def count_worker(child_conn):
                 child_conn.close()
                 return
 
-        for regexp in MARKUP_REGEXP_REPLACE:
-            text = re.sub(regexp, r"\g<text>", text)
-        for regexp in MARKUP_REGEXP_REMOVE:
-            text = re.sub(regexp, "", text)
-
-        character_count = len(re.findall(CHARACTERS, text))
-        word_count = len(re.findall(WORDS, text))
-        sentence_count = len(re.findall(SENTENCES, text))
-        paragraph_count = len(re.findall(PARAGRAPHS, text))
-
-        read_m, read_s = divmod(word_count / 200 * 60, 60)
-        read_h, read_m = divmod(read_m, 60)
-        read_time = (int(read_h), int(read_m), int(read_s))
-
-        child_conn.send((character_count, word_count, sentence_count,
-                         paragraph_count, read_time))
+        child_conn.send(compute_stats(text))

@@ -1,67 +1,86 @@
-from multiprocessing import Process, Pipe
+import threading
 
 from gi.repository import GLib
 
-from apostrophe.stats_counter_worker import count_worker
+from apostrophe.stats_counter_worker import compute_stats
+
+
+class _SharedStatsWorker:
+    """Single daemon thread shared by all StatsCounter instances."""
+
+    def __init__(self):
+        self._lock = threading.Condition()
+        self._pending = {}
+        self._thread = None
+
+    def _ensure_started(self):
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(
+                target=self._run,
+                name="stats-counter",
+                daemon=True,
+            )
+            self._thread.start()
+
+    def submit(self, counter, seq, text):
+        with self._lock:
+            self._ensure_started()
+            self._pending[id(counter)] = (counter, seq, text)
+            self._lock.notify()
+
+    def cancel(self, counter):
+        with self._lock:
+            self._pending.pop(id(counter), None)
+
+    def _run(self):
+        while True:
+            with self._lock:
+                while not self._pending:
+                    self._lock.wait()
+                key = next(iter(self._pending))
+                counter, seq, text = self._pending.pop(key)
+
+            if counter._stopped:
+                continue
+
+            stats = compute_stats(text)
+            if not counter._stopped:
+                GLib.idle_add(counter._deliver_result, seq, stats)
+
+
+_SHARED_WORKER = _SharedStatsWorker()
 
 
 class StatsCounter:
-    """Counts characters, words, sentences
-    and read time using a worker process."""
+    """Counts characters, words, sentences, paragraphs
+    and read time using a shared lightweight background thread."""
 
     def __init__(self, callback):
         super().__init__()
-
-        # Worker process to handle counting.
-        self.counting = False
-        self.count_pending_text = None
-        self.parent_conn, child_conn = Pipe()
-        self.worker = Process(target=count_worker, args=(child_conn,), daemon=True)
-        self.worker.start()
-        child_conn.close()
-        self._io_watch_id =GLib.io_add_watch(
-            self.parent_conn.fileno(), GLib.PRIORITY_LOW, GLib.IO_IN,
-            self.on_counted, callback)
+        self.callback = callback
+        self._stopped = False
+        self._latest_seq = 0
 
     def count(self, text):
-        """Count stats for text.
+        """Count stats for text, coalescing rapid updates."""
+        if self._stopped:
+            return
 
-        In case counting is already running, it will re-count once it finishes.
-        This ensure that the pipe doesn't fill (and block) if multiple requests
-        are made in quick succession."""
+        self._latest_seq += 1
+        seq = self._latest_seq
+        if not text:
+            _SHARED_WORKER.cancel(self)
+            GLib.idle_add(self._deliver_result, seq, (0, 0, 0, 0, (0, 0, 0)))
+            return
 
-        if not self.counting:
-            self.counting = True
-            self.count_pending_text = None
-            self.parent_conn.send(text)
-        else:
-            self.count_pending_text = text
+        _SHARED_WORKER.submit(self, seq, text)
 
-    def on_counted(self, _source, _condition, callback):
-        """Reads the counting result from the pipe
-        and triggers any pending count."""
-
-        self.counting = False
-        if self.count_pending_text is not None:
-            # self.count clears the pending text.
-            self.count(self.count_pending_text)
-
-        try:
-            if self.parent_conn.poll():
-                callback(self.parent_conn.recv())
-            return True
-        except (EOFError, OSError):
-            return False
+    def _deliver_result(self, seq, stats):
+        if not self._stopped and seq == self._latest_seq:
+            self.callback(stats)
+        return GLib.SOURCE_REMOVE
 
     def stop(self):
-        """Stops the worker process.
-        StatsCounter shouldn't be used after this."""
-
-        if self._io_watch_id is not None:
-            GLib.source_remove(self._io_watch_id)
-            self._io_watch_id = None
-
-        self.parent_conn.close()
-        if self.worker.is_alive():
-            self.worker.terminate()
-        self.worker.join()
+        """Stops pending work for this counter."""
+        self._stopped = True
+        _SHARED_WORKER.cancel(self)
