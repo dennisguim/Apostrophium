@@ -58,7 +58,7 @@ endif
 install_data(
 	'org.gnome.gitlab.somas.Apostrophe.gschema.xml',
 	install_dir:  get_option('datadir') / 'glib-2.0' / 'schemas',
-	rename: '@0@.gschema.xml'.format(application_id)
+	rename: 'org.gnome.gitlab.somas.Apostrophe.gschema.xml'
 )
 
 # Resources

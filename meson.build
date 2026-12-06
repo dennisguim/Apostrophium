@@ -33,12 +33,18 @@ if get_option('profile') == 'development'
   else
     version_suffix = '-@0@'.format (vcs_tag)
   endif
+  application_id = 'org.gnome.gitlab.somas.Apostrophe@0@'.format(profile)
+elif get_option('profile') == 'apostrophium'
+  profile = ''
+  name_suffix = ''
+  version_suffix = ''
+  application_id = 'io.github.dennisguim.Apostrophium'
 else
   profile = ''
   name_suffix = ''
   version_suffix = ''
+  application_id = 'org.gnome.gitlab.somas.Apostrophe'
 endif
-application_id = 'org.gnome.gitlab.somas.Apostrophe@0@'.format(profile)
 
 # Dependencies
 
