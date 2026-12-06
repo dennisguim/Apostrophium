@@ -3,7 +3,7 @@
 
 Name:           apostrophium
 Version:        3.5
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Lightweight Markdown editor based on Apostrophe with fast in-memory preview
 License:        GPL-3.0-or-later
 URL:            https://github.com/dennisguim/Apostrophium
@@ -104,6 +104,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Sun Dec 06 2026 Dennis <dennis@localhost> - 3.5-5
+- Reduce RAM usage and GUI load across background workers, markup handler, WebKit preview, and panels
+
 * Sun Dec 06 2026 Dennis <dennis@localhost> - 3.5-4
 - Replace AdwSpinner with GtkSpinner for Libadwaita 1.5 compatibility and guard missing libspelling at runtime
 

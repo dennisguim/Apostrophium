@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NAME="apostrophium"
 VERSION="3.5"
-REVISION="4"
+REVISION="5"
 ARCH="all"
 APP_ID="io.github.dennisguim.Apostrophium"
 DIST_DIR="$ROOT_DIR/dist"
