@@ -501,8 +501,20 @@ class MainWindow(Adw.ApplicationWindow):
     def copy_html_to_clipboard(self, _widget=None, _date=None):
         """Copies only html without headers etc. to Clipboard
         """
+        from apostrophe.fast_markdown import HAS_MARKDOWN_IT, fast_markdown_to_html
+        from apostrophe.settings import Settings
 
-        output = helpers.pandoc_convert(self.textview.get_text())
+        text = self.textview.get_text()
+        if HAS_MARKDOWN_IT:
+            input_format = Settings.new().get_value('input-format').get_string() or "markdown"
+            output = fast_markdown_to_html(
+                text,
+                input_format=input_format,
+                base_path=self.current.base_path,
+                standalone=False,
+            )
+        else:
+            output = helpers.pandoc_convert(text)
         clipboard = self.get_clipboard()
         clipboard.set(output)
 

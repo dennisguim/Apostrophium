@@ -22,8 +22,17 @@ from gettext import gettext as _
 from typing import List
 
 import gi
-import pypandoc
 from gi.overrides.Pango import Pango
+
+try:
+    import pypandoc
+except ImportError:
+    pypandoc = None
+
+try:
+    import markdown_it
+except ImportError:
+    markdown_it = None
 
 gi.require_version('Gtk', '4.0')
 from gi.repository import Adw, Gio, Gtk, Gdk, Gsk, GLib  # pylint: disable=E0611
@@ -127,6 +136,8 @@ def get_char_width(widget):
 
 
 def pandoc_convert(text, fr=None, to="html5", args=[], outputfile=None):
+    if pypandoc is None:
+        raise RuntimeError(_("pypandoc is not installed; Pandoc conversion is unavailable."))
     if not fr:
         fr = Settings.new().get_value('input-format').get_string() or "markdown"
     # args.extend(["--quiet"])
@@ -154,8 +165,20 @@ def get_debug_info():
     info += f"Flatpak: {flatpak}\n"
     info += f"GTK: {Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}\n"
     info += f"GLib: {GLib.glib_version[0]}.{GLib.glib_version[1]}.{GLib.glib_version[2]}\n"
+    pandoc_version = "not installed"
+    if pypandoc is not None:
+        try:
+            pandoc_version = pypandoc.get_pandoc_version()
+        except OSError:
+            pandoc_version = "binary not found"
+    preview_engine = (
+        f"markdown-it-py {getattr(markdown_it, '__version__', 'unknown')}"
+        if markdown_it is not None
+        else "pandoc"
+    )
     info += f"Libadwaita: {Adw.get_major_version()}.{Adw.get_minor_version()}.{Adw.get_micro_version()}\n"
-    info += f"Pandoc: {pypandoc.get_pandoc_version()}\n"
+    info += f"Preview engine: {preview_engine}\n"
+    info += f"Pandoc: {pandoc_version}\n"
     info += "\n"
     info += f"OS: {os_name} {os_version}\n"
     info += f"Display: {display}\n"
